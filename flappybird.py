@@ -28,36 +28,27 @@ class Bird(pygame.sprite.Sprite):
     Attributes:
     x: The bird's X coordinate.
     y: The bird's Y coordinate.
-    msec_to_climb: The number of milliseconds left to climb, where a
-        complete climb lasts Bird.CLIMB_DURATION milliseconds.
+    velocity_y: The bird's vertical velocity in pixels per millisecond.
 
     Constants:
     WIDTH: The width, in pixels, of the bird's image.
     HEIGHT: The height, in pixels, of the bird's image.
-    SINK_SPEED: With which speed, in pixels per millisecond, the bird
-        descends in one second while not climbing.
-    CLIMB_SPEED: With which speed, in pixels per millisecond, the bird
-        ascends in one second while climbing, on average.  See also the
-        Bird.update docstring.
-    CLIMB_DURATION: The number of milliseconds it takes the bird to
-        execute a complete climb.
+    GRAVITY: The gravitational acceleration in pixels per millisecond squared.
+    JUMP_STRENGTH: The upward velocity applied when the bird jumps.
+    TERMINAL_VELOCITY: The maximum downward velocity.
     """
 
     WIDTH = HEIGHT = 32
-    SINK_SPEED = 0.18
-    CLIMB_SPEED = 0.3
-    CLIMB_DURATION = 333.3
+    GRAVITY = 0.0005
+    JUMP_STRENGTH = -0.2
+    TERMINAL_VELOCITY = 0.5
 
-    def __init__(self, x, y, msec_to_climb, images):
+    def __init__(self, x, y, images):
         """Initialise a new Bird instance.
 
         Arguments:
         x: The bird's initial X coordinate.
         y: The bird's initial Y coordinate.
-        msec_to_climb: The number of milliseconds left to climb, where a
-            complete climb lasts Bird.CLIMB_DURATION milliseconds.  Use
-            this if you want the bird to make a (small?) climb at the
-            very beginning of the game.
         images: A tuple containing the images used by this bird.  It
             must contain the following images, in the following order:
                 0. image of the bird with its wing pointing upward
@@ -65,33 +56,36 @@ class Bird(pygame.sprite.Sprite):
         """
         super(Bird, self).__init__()
         self.x, self.y = x, y
-        self.msec_to_climb = msec_to_climb
+        self.velocity_y = 0
         self._img_wingup, self._img_wingdown = images
         self._mask_wingup = pygame.mask.from_surface(self._img_wingup)
         self._mask_wingdown = pygame.mask.from_surface(self._img_wingdown)
 
-    def update(self, delta_frames=1):
-        """Update the bird's position.
+    def jump(self):
+        """Make the bird jump by applying upward velocity."""
+        self.velocity_y = Bird.JUMP_STRENGTH
 
-        This function uses the cosine function to achieve a smooth climb:
-        In the first and last few frames, the bird climbs very little, in the
-        middle of the climb, it climbs a lot.
-        One complete climb lasts CLIMB_DURATION milliseconds, during which
-        the bird ascends with an average speed of CLIMB_SPEED px/ms.
-        This Bird's msec_to_climb attribute will automatically be
-        decreased accordingly if it was > 0 when this method was called.
+    def update(self, delta_frames=1, weather='sunny'):
+        """Update the bird's position.
 
         Arguments:
         delta_frames: The number of frames elapsed since this method was
             last called.
+        weather: Current weather condition affecting physics.
         """
-        if self.msec_to_climb > 0:
-            frac_climb_done = 1 - self.msec_to_climb/Bird.CLIMB_DURATION
-            self.y -= (Bird.CLIMB_SPEED * frames_to_msec(delta_frames) *
-                       (1 - math.cos(frac_climb_done * math.pi)))
-            self.msec_to_climb -= frames_to_msec(delta_frames)
+        # Apply gravity
+        if weather == 'rainy':
+            # Rain increases gravity
+            self.velocity_y += Bird.GRAVITY * 1.5 * frames_to_msec(delta_frames)
         else:
-            self.y += Bird.SINK_SPEED * frames_to_msec(delta_frames)
+            self.velocity_y += Bird.GRAVITY * frames_to_msec(delta_frames)
+
+        # Limit terminal velocity
+        if self.velocity_y > Bird.TERMINAL_VELOCITY:
+            self.velocity_y = Bird.TERMINAL_VELOCITY
+
+        # Update position
+        self.y += self.velocity_y * frames_to_msec(delta_frames)
 
     @property
     def image(self):
@@ -132,8 +126,9 @@ class PipePair(pygame.sprite.Sprite):
 
     Attributes:
     x: The PipePair's X position.  This is a float, to make movement
-        smoother.  Note that there is no y attribute, as it will only
-        ever be 0.
+        smoother.
+    y: The PipePair's Y position for vertical oscillation in hard mode.
+    oscillation_offset: Offset for oscillation timing.
     image: A pygame.Surface which can be blitted to the display surface
         to display the PipePair.
     mask: A bitmask which excludes all pixels in self.image with a
@@ -151,11 +146,15 @@ class PipePair(pygame.sprite.Sprite):
     PIECE_HEIGHT: The height, in pixels, of a pipe piece.
     ADD_INTERVAL: The interval, in milliseconds, in between adding new
         pipes.
+    OSCILLATION_AMPLITUDE: The maximum vertical movement in pixels for hard mode.
+    OSCILLATION_SPEED: The speed of vertical oscillation in hard mode.
     """
 
     WIDTH = 80
     PIECE_HEIGHT = 32
     ADD_INTERVAL = 3000
+    OSCILLATION_AMPLITUDE = 80
+    OSCILLATION_SPEED = 0.002
 
     def __init__(self, pipe_end_img, pipe_body_img):
         """Initialises a new random PipePair.
@@ -168,14 +167,19 @@ class PipePair(pygame.sprite.Sprite):
         pipe_body_img: The image to use to represent one horizontal slice
             of a pipe's body.
         """
+        super(PipePair, self).__init__()
         self.x = float(WIN_WIDTH - 1)
+        self.y = 0
+        self.oscillation_offset = randint(0, 1000)
         self.score_counted = False
 
-        self.image = pygame.Surface((PipePair.WIDTH, WIN_HEIGHT), SRCALPHA)
+        # Create a taller surface to account for oscillation
+        surface_height = WIN_HEIGHT + 2 * PipePair.OSCILLATION_AMPLITUDE
+        self.image = pygame.Surface((PipePair.WIDTH, surface_height), SRCALPHA)
         self.image.convert()   # speeds up blitting
         self.image.fill((0, 0, 0, 0))
         total_pipe_body_pieces = int(
-            (WIN_HEIGHT -                  # fill window from top to bottom
+            (surface_height -                  # fill extended surface
              3 * Bird.HEIGHT -             # make room for bird to fit through
              3 * PipePair.PIECE_HEIGHT) /  # 2 end pieces + 1 body piece
             PipePair.PIECE_HEIGHT          # to get number of pipe pieces
@@ -185,9 +189,9 @@ class PipePair(pygame.sprite.Sprite):
 
         # bottom pipe
         for i in range(1, self.bottom_pieces + 1):
-            piece_pos = (0, WIN_HEIGHT - i*PipePair.PIECE_HEIGHT)
+            piece_pos = (0, surface_height - i*PipePair.PIECE_HEIGHT)
             self.image.blit(pipe_body_img, piece_pos)
-        bottom_pipe_end_y = WIN_HEIGHT - self.bottom_height_px
+        bottom_pipe_end_y = surface_height - self.bottom_height_px
         bottom_end_piece_pos = (0, bottom_pipe_end_y - PipePair.PIECE_HEIGHT)
         self.image.blit(pipe_end_img, bottom_end_piece_pos)
 
@@ -222,16 +226,23 @@ class PipePair(pygame.sprite.Sprite):
     @property
     def rect(self):
         """Get the Rect which contains this PipePair."""
-        return Rect(self.x, 0, PipePair.WIDTH, PipePair.PIECE_HEIGHT)
+        surface_height = WIN_HEIGHT + 2 * PipePair.OSCILLATION_AMPLITUDE
+        return Rect(self.x, self.y - PipePair.OSCILLATION_AMPLITUDE, PipePair.WIDTH, surface_height)
 
-    def update(self, delta_frames=1):
+    def update(self, delta_frames=1, game_mode='medium'):
         """Update the PipePair's position.
 
         Arguments:
         delta_frames: The number of frames elapsed since this method was
             last called.
+        game_mode: Current game difficulty mode (medium/hard).
         """
         self.x -= ANIMATION_SPEED * frames_to_msec(delta_frames)
+
+        # Oscillate pipes in hard mode
+        if game_mode == 'hard':
+            time = pygame.time.get_ticks() + self.oscillation_offset
+            self.y = PipePair.OSCILLATION_AMPLITUDE * math.sin(time * PipePair.OSCILLATION_SPEED)
 
     def collides_with(self, bird):
         """Get whether the bird collides with a pipe in this PipePair.
@@ -240,7 +251,9 @@ class PipePair(pygame.sprite.Sprite):
         bird: The Bird which should be tested for collision with this
             PipePair.
         """
-        return pygame.sprite.collide_mask(self, bird)
+        # Adjust bird's position relative to pipe's y offset (accounting for extended surface)
+        offset = (int(bird.x - self.x), int(bird.y - (self.y - PipePair.OSCILLATION_AMPLITUDE)))
+        return self.mask.overlap(bird.mask, offset) is not None
 
 
 def load_images():
@@ -307,6 +320,27 @@ def msec_to_frames(milliseconds, fps=FPS):
     return fps * milliseconds / 1000.0
 
 
+def draw_button(surface, text, x, y, width, height, inactive_color, active_color, action=None):
+    """Draw a button on the screen and handle mouse events."""
+    mouse = pygame.mouse.get_pos()
+    click = pygame.mouse.get_pressed()
+    
+    if x + width > mouse[0] > x and y + height > mouse[1] > y:
+        pygame.draw.rect(surface, active_color, (x, y, width, height))
+        if click[0] == 1 and action is not None:
+            return action
+    else:
+        pygame.draw.rect(surface, inactive_color, (x, y, width, height))
+    
+    font = pygame.font.SysFont(None, 32, bold=True)
+    text_surface = font.render(text, True, (255, 255, 255))
+    text_rect = text_surface.get_rect()
+    text_rect.center = (x + width/2, y + height/2)
+    surface.blit(text_surface, text_rect)
+    
+    return None
+
+
 def main():
     """The application's entry point.
 
@@ -321,71 +355,147 @@ def main():
 
     clock = pygame.time.Clock()
     score_font = pygame.font.SysFont(None, 32, bold=True)  # default font
+    weather_font = pygame.font.SysFont(None, 24)
     images = load_images()
 
-    # the bird stays in the same x position, so bird.x is a constant
-    # center bird on screen
-    bird = Bird(50, int(WIN_HEIGHT/2 - Bird.HEIGHT/2), 2,
-                (images['bird-wingup'], images['bird-wingdown']))
-
+    # Game states: 'menu', 'playing'
+    game_state = 'menu'
+    game_mode = 'medium'  # 'medium' or 'hard'
+    current_weather = 'sunny'
+    weather_list = ['sunny', 'rainy', 'windy']
+    last_weather_change = pygame.time.get_ticks()
+    weather_change_interval = 10000  # 10 seconds
+    
+    bird = None
     pipes = deque()
-
-    frame_clock = 0  # this counter is only incremented if the game isn't paused
+    frame_clock = 0
     score = 0
-    done = paused = False
+    done = False
+    
     while not done:
         clock.tick(FPS)
+        current_time = pygame.time.get_ticks()
 
-        # Handle this 'manually'.  If we used pygame.time.set_timer(),
-        # pipe addition would be messed up when paused.
-        if not (paused or frame_clock % msec_to_frames(PipePair.ADD_INTERVAL)):
-            pp = PipePair(images['pipe-end'], images['pipe-body'])
-            pipes.append(pp)
+        # Handle weather changes
+        if game_state == 'playing' and current_time - last_weather_change > weather_change_interval:
+            current_weather = weather_list[randint(0, len(weather_list)-1)]
+            last_weather_change = current_time
 
         for e in pygame.event.get():
             if e.type == QUIT or (e.type == KEYUP and e.key == K_ESCAPE):
                 done = True
                 break
-            elif e.type == KEYUP and e.key in (K_PAUSE, K_p):
-                paused = not paused
-            elif e.type == MOUSEBUTTONUP or (e.type == KEYUP and
-                    e.key in (K_UP, K_RETURN, K_SPACE)):
-                bird.msec_to_climb = Bird.CLIMB_DURATION
+            elif game_state == 'playing':
+                if e.type == MOUSEBUTTONUP or (e.type == KEYUP and
+                        e.key in (K_UP, K_RETURN, K_SPACE)):
+                    bird.jump()
 
-        if paused:
-            continue  # don't draw anything
+        if game_state == 'menu':
+            # Draw menu
+            for x in (0, WIN_WIDTH / 2):
+                display_surface.blit(images['background'], (x, 0))
+            
+            # Draw buttons
+            button_width = 150
+            button_height = 50
+            button_y = WIN_HEIGHT / 2 - 100
+            
+            action = draw_button(display_surface, 'Medium', 
+                                WIN_WIDTH/2 - button_width/2, button_y, 
+                                button_width, button_height, 
+                                (0, 100, 0), (0, 150, 0), 'medium')
+            if action == 'medium':
+                game_mode = 'medium'
+                game_state = 'playing'
+                bird = Bird(50, int(WIN_HEIGHT/2 - Bird.HEIGHT/2),
+                            (images['bird-wingup'], images['bird-wingdown']))
+                pipes.clear()
+                score = 0
+                frame_clock = 0
+                current_weather = 'sunny'
+                last_weather_change = current_time
+            
+            button_y += 70
+            action = draw_button(display_surface, 'Hard', 
+                                WIN_WIDTH/2 - button_width/2, button_y, 
+                                button_width, button_height, 
+                                (100, 0, 0), (150, 0, 0), 'hard')
+            if action == 'hard':
+                game_mode = 'hard'
+                game_state = 'playing'
+                bird = Bird(50, int(WIN_HEIGHT/2 - Bird.HEIGHT/2),
+                            (images['bird-wingup'], images['bird-wingdown']))
+                pipes.clear()
+                score = 0
+                frame_clock = 0
+                current_weather = 'sunny'
+                last_weather_change = current_time
+            
+            button_y += 70
+            action = draw_button(display_surface, 'Quit', 
+                                WIN_WIDTH/2 - button_width/2, button_y, 
+                                button_width, button_height, 
+                                (50, 50, 50), (100, 100, 100), 'quit')
+            if action == 'quit':
+                done = True
 
-        # check for collisions
-        pipe_collision = any(p.collides_with(bird) for p in pipes)
-        if pipe_collision or 0 >= bird.y or bird.y >= WIN_HEIGHT - Bird.HEIGHT:
-            done = True
+        elif game_state == 'playing':
+            # Add new pipes
+            if not frame_clock % msec_to_frames(PipePair.ADD_INTERVAL):
+                pp = PipePair(images['pipe-end'], images['pipe-body'])
+                pipes.append(pp)
 
-        for x in (0, WIN_WIDTH / 2):
-            display_surface.blit(images['background'], (x, 0))
+            # Update pipes
+            for p in pipes:
+                p.update(game_mode=game_mode)
 
-        while pipes and not pipes[0].visible:
-            pipes.popleft()
+            # Update bird
+            bird.update(weather=current_weather)
+            
+            # Add wind effect
+            if current_weather == 'windy':
+                bird.x += 0.1 * math.sin(current_time * 0.003)
 
-        for p in pipes:
-            p.update()
-            display_surface.blit(p.image, p.rect)
+            # Check collisions
+            pipe_collision = any(p.collides_with(bird) for p in pipes)
+            if pipe_collision or 0 >= bird.y or bird.y >= WIN_HEIGHT - Bird.HEIGHT:
+                game_state = 'menu'
 
-        bird.update()
-        display_surface.blit(bird.image, bird.rect)
+            # Draw everything
+            for x in (0, WIN_WIDTH / 2):
+                display_surface.blit(images['background'], (x, 0))
 
-        # update and display score
-        for p in pipes:
-            if p.x + PipePair.WIDTH < bird.x and not p.score_counted:
-                score += 1
-                p.score_counted = True
+            # Remove invisible pipes
+            while pipes and not pipes[0].visible:
+                pipes.popleft()
 
-        score_surface = score_font.render(str(score), True, (255, 255, 255))
-        score_x = WIN_WIDTH/2 - score_surface.get_width()/2
-        display_surface.blit(score_surface, (score_x, PipePair.PIECE_HEIGHT))
+            # Draw pipes
+            for p in pipes:
+                display_surface.blit(p.image, (p.x, p.y - PipePair.OSCILLATION_AMPLITUDE))
+
+            # Draw bird
+            display_surface.blit(bird.image, (bird.x, bird.y))
+
+            # Update and display score
+            for p in pipes:
+                if p.x + PipePair.WIDTH < bird.x and not p.score_counted:
+                    score += 1
+                    p.score_counted = True
+
+            score_surface = score_font.render(str(score), True, (255, 255, 255))
+            score_x = WIN_WIDTH/2 - score_surface.get_width()/2
+            display_surface.blit(score_surface, (score_x, PipePair.PIECE_HEIGHT))
+
+            # Display current weather
+            weather_text = f'Weather: {current_weather.capitalize()}'
+            weather_surface = weather_font.render(weather_text, True, (255, 255, 255))
+            weather_x = WIN_WIDTH/2 - weather_surface.get_width()/2
+            display_surface.blit(weather_surface, (weather_x, WIN_HEIGHT - 30))
+
+            frame_clock += 1
 
         pygame.display.flip()
-        frame_clock += 1
-    print('Game over! Score: %i' % score)
+    
     pygame.quit()
 
 
