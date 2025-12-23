@@ -69,6 +69,9 @@ class Bird(pygame.sprite.Sprite):
         self._img_wingup, self._img_wingdown = images
         self._mask_wingup = pygame.mask.from_surface(self._img_wingup)
         self._mask_wingdown = pygame.mask.from_surface(self._img_wingdown)
+        # Instance variables for dynamic speed adjustments
+        self.SINK_SPEED = Bird.SINK_SPEED
+        self.CLIMB_SPEED = Bird.CLIMB_SPEED
 
     def update(self, delta_frames=1):
         """Update the bird's position.
@@ -87,11 +90,11 @@ class Bird(pygame.sprite.Sprite):
         """
         if self.msec_to_climb > 0:
             frac_climb_done = 1 - self.msec_to_climb/Bird.CLIMB_DURATION
-            self.y -= (Bird.CLIMB_SPEED * frames_to_msec(delta_frames) *
+            self.y -= (self.CLIMB_SPEED * frames_to_msec(delta_frames) *
                        (1 - math.cos(frac_climb_done * math.pi)))
             self.msec_to_climb -= frames_to_msec(delta_frames)
         else:
-            self.y += Bird.SINK_SPEED * frames_to_msec(delta_frames)
+            self.y += self.SINK_SPEED * frames_to_msec(delta_frames)
 
     @property
     def image(self):
@@ -321,72 +324,180 @@ def main():
 
     clock = pygame.time.Clock()
     score_font = pygame.font.SysFont(None, 32, bold=True)  # default font
+    big_font = pygame.font.SysFont(None, 64, bold=True)
+    small_font = pygame.font.SysFont(None, 24, bold=True)
     images = load_images()
 
-    # the bird stays in the same x position, so bird.x is a constant
-    # center bird on screen
-    bird = Bird(50, int(WIN_HEIGHT/2 - Bird.HEIGHT/2), 2,
-                (images['bird-wingup'], images['bird-wingdown']))
+    # Game modes
+    modes = ['Normal Mode', 'Challenge Mode']
+    selected_mode = 0
+    mode_selected = False
 
-    pipes = deque()
+    # Ghost bird variables
+    ghost_bird_data = None
+    last_game_bird_history = []
 
-    frame_clock = 0  # this counter is only incremented if the game isn't paused
-    score = 0
-    done = paused = False
-    while not done:
-        clock.tick(FPS)
+    # Game loop
+    while True:
+        # Mode selection screen
+        if not mode_selected:
+            display_surface.blit(images['background'], (0, 0))
+            display_surface.blit(images['background'], (WIN_WIDTH/2, 0))
 
-        # Handle this 'manually'.  If we used pygame.time.set_timer(),
-        # pipe addition would be messed up when paused.
-        if not (paused or frame_clock % msec_to_frames(PipePair.ADD_INTERVAL)):
-            pp = PipePair(images['pipe-end'], images['pipe-body'])
-            pipes.append(pp)
+            # Title
+            title_surface = big_font.render('Flappy Bird', True, (255, 255, 255))
+            title_x = WIN_WIDTH/2 - title_surface.get_width()/2
+            display_surface.blit(title_surface, (title_x, WIN_HEIGHT/4))
 
-        for e in pygame.event.get():
-            if e.type == QUIT or (e.type == KEYUP and e.key == K_ESCAPE):
+            # Mode options
+            for i, mode in enumerate(modes):
+                color = (255, 255, 0) if i == selected_mode else (255, 255, 255)
+                mode_surface = small_font.render(mode, True, color)
+                mode_x = WIN_WIDTH/2 - mode_surface.get_width()/2
+                mode_y = WIN_HEIGHT/2 + i*40
+                display_surface.blit(mode_surface, (mode_x, mode_y))
+
+            # Instructions
+            instr_surface = small_font.render('Use UP/DOWN arrows to select, SPACE to start', True, (255, 255, 255))
+            instr_x = WIN_WIDTH/2 - instr_surface.get_width()/2
+            display_surface.blit(instr_surface, (instr_x, WIN_HEIGHT - 50))
+
+            pygame.display.flip()
+
+            for e in pygame.event.get():
+                if e.type == QUIT or (e.type == KEYUP and e.key == K_ESCAPE):
+                    pygame.quit()
+                    return
+                elif e.type == KEYUP:
+                    if e.key == K_UP:
+                        selected_mode = (selected_mode - 1) % len(modes)
+                    elif e.key == K_DOWN:
+                        selected_mode = (selected_mode + 1) % len(modes)
+                    elif e.key in (K_SPACE, K_RETURN):
+                        mode_selected = True
+            continue
+
+        # Game initialization
+        # the bird stays in the same x position, so bird.x is a constant
+        # center bird on screen
+        bird = Bird(50, int(WIN_HEIGHT/2 - Bird.HEIGHT/2), 2,
+                    (images['bird-wingup'], images['bird-wingdown']))
+
+        pipes = deque()
+
+        frame_clock = 0  # this counter is only incremented if the game isn't paused
+        score = 0
+        done = paused = False
+        # Record bird's position data for ghost bird
+        bird_history = []
+        # Initialize ghost bird data if we have last game's history
+        if last_game_bird_history:
+            ghost_bird_data = (0, last_game_bird_history[0][1])
+
+        while not done:
+            clock.tick(FPS)
+
+            # Handle this 'manually'.  If we used pygame.time.set_timer(),
+            # pipe addition would be messed up when paused.
+            # Adjust pipe add interval based on mode
+            if selected_mode == 1:  # Challenge Mode
+                pipe_interval = 2000  # Faster pipes
+                # Add random extra pipes when score reaches threshold
+                if score >= 10 and frame_clock % msec_to_frames(3000) == 0:
+                    pp = PipePair(images['pipe-end'], images['pipe-body'])
+                    pipes.append(pp)
+            else:  # Normal Mode
+                pipe_interval = PipePair.ADD_INTERVAL
+
+            if not (paused or frame_clock % msec_to_frames(pipe_interval)):
+                pp = PipePair(images['pipe-end'], images['pipe-body'])
+                pipes.append(pp)
+
+            for e in pygame.event.get():
+                if e.type == QUIT or (e.type == KEYUP and e.key == K_ESCAPE):
+                    pygame.quit()
+                    return
+                elif e.type == KEYUP and e.key in (K_PAUSE, K_p):
+                    paused = not paused
+                elif e.type == MOUSEBUTTONUP or (e.type == KEYUP and
+                        e.key in (K_UP, K_RETURN, K_SPACE)):
+                    bird.msec_to_climb = Bird.CLIMB_DURATION
+
+            if paused:
+                continue  # don't draw anything
+
+            # Record bird's position for ghost bird
+            bird_history.append((frame_clock, bird.y))
+
+            # Challenge Mode: add random gravity fluctuations
+            if selected_mode == 1:
+                # Random sink speed fluctuation (more pronounced)
+                bird.SINK_SPEED = 0.18 + randint(-10, 10) * 0.015
+                # Random climb speed fluctuation (more pronounced)
+                bird.CLIMB_SPEED = 0.3 + randint(-10, 10) * 0.02
+
+            # check for collisions
+            pipe_collision = any(p.collides_with(bird) for p in pipes)
+            if pipe_collision or 0 >= bird.y or bird.y >= WIN_HEIGHT - Bird.HEIGHT:
                 done = True
-                break
-            elif e.type == KEYUP and e.key in (K_PAUSE, K_p):
-                paused = not paused
-            elif e.type == MOUSEBUTTONUP or (e.type == KEYUP and
-                    e.key in (K_UP, K_RETURN, K_SPACE)):
-                bird.msec_to_climb = Bird.CLIMB_DURATION
 
-        if paused:
-            continue  # don't draw anything
+            for x in (0, WIN_WIDTH / 2):
+                display_surface.blit(images['background'], (x, 0))
 
-        # check for collisions
-        pipe_collision = any(p.collides_with(bird) for p in pipes)
-        if pipe_collision or 0 >= bird.y or bird.y >= WIN_HEIGHT - Bird.HEIGHT:
-            done = True
+            while pipes and not pipes[0].visible:
+                pipes.popleft()
 
-        for x in (0, WIN_WIDTH / 2):
-            display_surface.blit(images['background'], (x, 0))
+            for p in pipes:
+                p.update()
+                display_surface.blit(p.image, p.rect)
 
-        while pipes and not pipes[0].visible:
-            pipes.popleft()
+            # Draw ghost bird if available
+            if ghost_bird_data is not None:
+                ghost_frame, ghost_y = ghost_bird_data
+                # Use appropriate bird image based on frame
+                if pygame.time.get_ticks() % 500 >= 250:
+                    ghost_surface = images['bird-wingup'].copy()
+                else:
+                    ghost_surface = images['bird-wingdown'].copy()
+                # Set transparency (30% opacity)
+                ghost_surface.set_alpha(77)  # 255 * 0.3 = 76.5, rounded to 77
+                display_surface.blit(ghost_surface, (50, ghost_y))
 
-        for p in pipes:
-            p.update()
-            display_surface.blit(p.image, p.rect)
+            bird.update()
+            display_surface.blit(bird.image, bird.rect)
 
-        bird.update()
-        display_surface.blit(bird.image, bird.rect)
+            # update and display score
+            for p in pipes:
+                if p.x + PipePair.WIDTH < bird.x and not p.score_counted:
+                    score += 1
+                    p.score_counted = True
 
-        # update and display score
-        for p in pipes:
-            if p.x + PipePair.WIDTH < bird.x and not p.score_counted:
-                score += 1
-                p.score_counted = True
+            score_surface = score_font.render(str(score), True, (255, 255, 255))
+            score_x = WIN_WIDTH/2 - score_surface.get_width()/2
+            display_surface.blit(score_surface, (score_x, PipePair.PIECE_HEIGHT))
 
-        score_surface = score_font.render(str(score), True, (255, 255, 255))
-        score_x = WIN_WIDTH/2 - score_surface.get_width()/2
-        display_surface.blit(score_surface, (score_x, PipePair.PIECE_HEIGHT))
+            # Display mode indicator
+            mode_surface = small_font.render(modes[selected_mode], True, (255, 255, 255))
+            display_surface.blit(mode_surface, (10, 10))
 
-        pygame.display.flip()
-        frame_clock += 1
-    print('Game over! Score: %i' % score)
-    pygame.quit()
+            pygame.display.flip()
+            frame_clock += 1
+
+            # Update ghost bird data if available
+            if ghost_bird_data is not None:
+                ghost_frame += 1
+                if ghost_frame < len(last_game_bird_history):
+                    ghost_bird_data = (ghost_frame, last_game_bird_history[ghost_frame][1])
+                else:
+                    ghost_bird_data = None
+
+        print('Game over! Score: %i' % score)
+        # Save bird history for ghost bird
+        if bird_history:
+            last_game_bird_history = bird_history
+        # Reset for next game
+        mode_selected = False
+        ghost_bird_data = None
 
 
 if __name__ == '__main__':
