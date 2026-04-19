@@ -265,7 +265,7 @@ class FlappyBirdGame:
         self._create_buttons()
         
     def _create_buttons(self):
-        button_width = 200
+        button_width = 320
         button_height = 60
         center_x = WIN_WIDTH // 2 - button_width // 2
         
@@ -298,6 +298,8 @@ class FlappyBirdGame:
         if not (self.paused or self.frame_clock % msec_to_frames(PipePair.ADD_INTERVAL)):
             if self.state == GameState.PLAYBACK:
                 self._add_pipe(self.playback_data.seed)
+            elif self.state == GameState.PLAYING and self.recording:
+                self._add_pipe(self.recording.seed)
             else:
                 self._add_pipe()
         
