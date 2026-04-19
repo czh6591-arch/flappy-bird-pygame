@@ -253,6 +253,29 @@ def msec_to_frames(milliseconds, fps=FPS):
     return fps * milliseconds / 1000.0
 
 
+def get_chinese_font(size, bold=False):
+    """Get a font that supports Chinese characters.
+
+    Tries several common Chinese fonts on Windows, falls back to default.
+    """
+    chinese_fonts = [
+        "Microsoft YaHei",
+        "SimHei",
+        "SimSun",
+        "KaiTi",
+        "NSimSun",
+        "FangSong",
+    ]
+    for font_name in chinese_fonts:
+        try:
+            font = pygame.font.SysFont(font_name, size, bold=bold)
+            test_surface = font.render("测试", True, (255, 255, 255))
+            return font
+        except Exception:
+            continue
+    return pygame.font.SysFont(None, size, bold=bold)
+
+
 def draw_text_centered(surface, text, font, color, y):
     """Draw text centered on the screen."""
     text_surface = font.render(text, True, color)
@@ -268,9 +291,9 @@ def show_title_screen(display_surface, clock, images):
         'normal' for normal difficulty, 'hard' for hard difficulty,
         or None if user quits.
     """
-    title_font = pygame.font.SysFont(None, 64, bold=True)
-    menu_font = pygame.font.SysFont(None, 48, bold=True)
-    instruction_font = pygame.font.SysFont(None, 36)
+    title_font = get_chinese_font(64, bold=True)
+    menu_font = get_chinese_font(48, bold=True)
+    instruction_font = get_chinese_font(36)
 
     normal_button_rect = None
     hard_button_rect = None
@@ -316,9 +339,9 @@ def show_game_over_screen(display_surface, clock, images, score):
     Returns:
         True to return to title, False to quit.
     """
-    title_font = pygame.font.SysFont(None, 64, bold=True)
-    score_font = pygame.font.SysFont(None, 48, bold=True)
-    instruction_font = pygame.font.SysFont(None, 36)
+    title_font = get_chinese_font(64, bold=True)
+    score_font = get_chinese_font(48, bold=True)
+    instruction_font = get_chinese_font(36)
 
     display_start_time = pygame.time.get_ticks()
     min_display_time = 2000
@@ -356,8 +379,8 @@ def run_game(display_surface, clock, images, difficulty):
         (game_over, score) where game_over is True if player collided,
         or False if user quit during game.
     """
-    score_font = pygame.font.SysFont(None, 32, bold=True)
-    weather_font = pygame.font.SysFont(None, 28)
+    score_font = get_chinese_font(32, bold=True)
+    weather_font = get_chinese_font(28)
 
     bird = Bird(
         50, int(WIN_HEIGHT / 2 - Bird.HEIGHT / 2),
