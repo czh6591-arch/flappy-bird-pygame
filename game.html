@@ -32,8 +32,8 @@
 
         #game-canvas {
             display: block;
-            width: 100%;
-            height: 100%;
+            width: 568px;
+            height: 512px;
         }
 
         #game-over {
@@ -47,7 +47,7 @@
             flex-direction: column;
             justify-content: center;
             align-items: center;
-            z-index: 10;
+            z-index: 100;
         }
 
         #game-over h1 {
@@ -112,7 +112,7 @@
             font-size: 14px;
             text-align: center;
             pointer-events: none;
-            z-index: 5;
+            z-index: 50;
             text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.5);
         }
 
@@ -126,42 +126,13 @@
             font-weight: bold;
             text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
             display: none;
-            z-index: 8;
-        }
-
-        #loading {
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            background-color: #1a1a2e;
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            align-items: center;
-            z-index: 20;
-            color: #fff;
-        }
-
-        #loading h2 {
-            margin-bottom: 20px;
-        }
-
-        #loading p {
-            color: #aaa;
-            font-size: 14px;
+            z-index: 80;
         }
     </style>
 </head>
 <body>
     <div id="game-container">
         <canvas id="game-canvas" width="568" height="512"></canvas>
-        <div id="loading">
-            <h2>Flappy Bird</h2>
-            <p>加载中...</p>
-            <p style="margin-top: 10px; font-size: 12px;">如果无法加载，请通过HTTP服务器访问此页面</p>
-        </div>
         <div id="instructions">点击或按 空格/↑ 开始飞行 | P 暂停</div>
         <div id="pause-text">PAUSED</div>
         <div id="game-over">
@@ -179,13 +150,12 @@
     </div>
 
     <script>
-        // 游戏常量 - 与pygame版本完全一致
+        // ==================== 游戏常量 - 与pygame版本完全一致 ====================
         const FPS = 60;
         const ANIMATION_SPEED = 0.18;
-        const WIN_WIDTH = 568;
+        const WIN_WIDTH = 284 * 2;
         const WIN_HEIGHT = 512;
 
-        // 小鸟常量
         const Bird = {
             WIDTH: 32,
             HEIGHT: 32,
@@ -194,23 +164,28 @@
             CLIMB_DURATION: 333.3
         };
 
-        // 管道常量
         const PipePair = {
             WIDTH: 80,
             PIECE_HEIGHT: 32,
             ADD_INTERVAL: 3000
         };
 
-        // 辅助函数
-        function framesToMsec(frames, fps = FPS) {
+        // ==================== 辅助函数 ====================
+        function framesToMsec(frames, fps) {
+            if (fps === undefined) fps = FPS;
             return 1000.0 * frames / fps;
         }
 
-        function msecToFrames(milliseconds, fps = FPS) {
+        function msecToFrames(milliseconds, fps) {
+            if (fps === undefined) fps = FPS;
             return fps * milliseconds / 1000.0;
         }
 
-        // 游戏状态
+        function randomInt(min, max) {
+            return Math.floor(Math.random() * (max - min + 1)) + min;
+        }
+
+        // ==================== 游戏状态 ====================
         let canvas, ctx;
         let bird = {
             x: 50,
@@ -222,171 +197,17 @@
         let frameClock = 0;
         let score = 0;
         let highScore = 0;
-        let gameState = 'idle';
-        let lastTime = 0;
+        let done = false;
+        let paused = false;
         let images = {};
-        let useFallbackImages = false;
 
-        // DOM元素
-        const loadingDiv = document.getElementById('loading');
         const gameOverDiv = document.getElementById('game-over');
         const finalScoreEl = document.getElementById('final-score');
         const highScoreEl = document.getElementById('high-score');
         const restartBtn = document.getElementById('restart-btn');
         const pauseText = document.getElementById('pause-text');
 
-        // 生成备用小鸟图像
-        function createFallbackBirdImage(wingUp) {
-            const birdCanvas = document.createElement('canvas');
-            birdCanvas.width = Bird.WIDTH;
-            birdCanvas.height = Bird.HEIGHT;
-            const ctx = birdCanvas.getContext('2d');
-
-            // 身体 - 圆形
-            ctx.fillStyle = '#F7DC6F';
-            ctx.beginPath();
-            ctx.arc(16, 16, 14, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.strokeStyle = '#D4AC0D';
-            ctx.lineWidth = 2;
-            ctx.stroke();
-
-            // 眼睛
-            ctx.fillStyle = '#fff';
-            ctx.beginPath();
-            ctx.arc(22, 12, 5, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.fillStyle = '#000';
-            ctx.beginPath();
-            ctx.arc(24, 12, 2, 0, Math.PI * 2);
-            ctx.fill();
-
-            // 嘴巴
-            ctx.fillStyle = '#E74C3C';
-            ctx.beginPath();
-            ctx.moveTo(28, 16);
-            ctx.lineTo(36, 18);
-            ctx.lineTo(28, 20);
-            ctx.closePath();
-            ctx.fill();
-
-            // 翅膀
-            ctx.fillStyle = '#F0B27A';
-            if (wingUp) {
-                ctx.beginPath();
-                ctx.ellipse(10, 10, 6, 4, -0.5, 0, Math.PI * 2);
-                ctx.fill();
-            } else {
-                ctx.beginPath();
-                ctx.ellipse(10, 22, 6, 4, 0.5, 0, Math.PI * 2);
-                ctx.fill();
-            }
-
-            return birdCanvas;
-        }
-
-        // 生成备用背景
-        function createFallbackBackground() {
-            const bgCanvas = document.createElement('canvas');
-            bgCanvas.width = 284;
-            bgCanvas.height = 512;
-            const ctx = bgCanvas.getContext('2d');
-
-            // 天空渐变
-            const gradient = ctx.createLinearGradient(0, 0, 0, 512);
-            gradient.addColorStop(0, '#87CEEB');
-            gradient.addColorStop(1, '#E0F6FF');
-            ctx.fillStyle = gradient;
-            ctx.fillRect(0, 0, 284, 512);
-
-            // 云朵
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
-            drawCloud(ctx, 50, 80, 30);
-            drawCloud(ctx, 150, 120, 25);
-            drawCloud(ctx, 220, 60, 20);
-
-            // 地面草地
-            ctx.fillStyle = '#8B4513';
-            ctx.fillRect(0, 400, 284, 112);
-
-            // 草地
-            ctx.fillStyle = '#228B22';
-            ctx.fillRect(0, 400, 284, 20);
-
-            return bgCanvas;
-        }
-
-        function drawCloud(ctx, x, y, size) {
-            ctx.beginPath();
-            ctx.arc(x, y, size, 0, Math.PI * 2);
-            ctx.arc(x + size * 0.8, y - size * 0.3, size * 0.7, 0, Math.PI * 2);
-            ctx.arc(x + size * 1.5, y, size * 0.8, 0, Math.PI * 2);
-            ctx.fill();
-        }
-
-        // 生成备用管道端头
-        function createFallbackPipeEnd() {
-            const canvas = document.createElement('canvas');
-            canvas.width = PipePair.WIDTH;
-            canvas.height = PipePair.PIECE_HEIGHT;
-            const ctx = canvas.getContext('2d');
-
-            // 绿色管道端头
-            const gradient = ctx.createLinearGradient(0, 0, PipePair.WIDTH, 0);
-            gradient.addColorStop(0, '#2ECC71');
-            gradient.addColorStop(0.5, '#58D68D');
-            gradient.addColorStop(1, '#2ECC71');
-            ctx.fillStyle = gradient;
-            ctx.fillRect(0, 4, PipePair.WIDTH, 24);
-
-            // 深绿色边框
-            ctx.strokeStyle = '#1E8449';
-            ctx.lineWidth = 2;
-            ctx.strokeRect(0, 4, PipePair.WIDTH, 24);
-
-            // 高光
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
-            ctx.fillRect(4, 6, PipePair.WIDTH - 8, 4);
-
-            return canvas;
-        }
-
-        // 生成备用管道主体
-        function createFallbackPipeBody() {
-            const canvas = document.createElement('canvas');
-            canvas.width = PipePair.WIDTH;
-            canvas.height = PipePair.PIECE_HEIGHT;
-            const ctx = canvas.getContext('2d');
-
-            // 绿色管道主体
-            const gradient = ctx.createLinearGradient(0, 0, PipePair.WIDTH, 0);
-            gradient.addColorStop(0, '#27AE60');
-            gradient.addColorStop(0.3, '#58D68D');
-            gradient.addColorStop(0.7, '#58D68D');
-            gradient.addColorStop(1, '#27AE60');
-            ctx.fillStyle = gradient;
-            ctx.fillRect(10, 0, PipePair.WIDTH - 20, PipePair.PIECE_HEIGHT);
-
-            // 深绿色边框
-            ctx.strokeStyle = '#1E8449';
-            ctx.lineWidth = 2;
-            ctx.strokeRect(10, 0, PipePair.WIDTH - 20, PipePair.PIECE_HEIGHT);
-
-            return canvas;
-        }
-
-        // 使用备用图像
-        function useFallbackImagesSetup() {
-            console.log('使用备用图像');
-            useFallbackImages = true;
-            images.background = createFallbackBackground();
-            images.birdWingUp = createFallbackBirdImage(true);
-            images.birdWingDown = createFallbackBirdImage(false);
-            images.pipeEnd = createFallbackPipeEnd();
-            images.pipeBody = createFallbackPipeBody();
-        }
-
-        // 加载最高分
+        // ==================== 存储功能 ====================
         function loadHighScore() {
             try {
                 const saved = localStorage.getItem('flappyBirdHighScore');
@@ -394,11 +215,10 @@
                     highScore = parseInt(saved);
                 }
             } catch (e) {
-                console.log('无法访问localStorage:', e);
+                console.log('无法访问localStorage');
             }
         }
 
-        // 保存最高分
         function saveHighScore() {
             try {
                 if (score > highScore) {
@@ -406,171 +226,169 @@
                     localStorage.setItem('flappyBirdHighScore', highScore.toString());
                 }
             } catch (e) {
-                console.log('无法保存到localStorage:', e);
+                console.log('无法保存到localStorage');
             }
         }
 
-        // 加载图像
-        async function loadImages() {
-            const imageList = [
-                { name: 'background', src: 'images/background.png' },
-                { name: 'birdWingUp', src: 'images/bird_wing_up.png' },
-                { name: 'birdWingDown', src: 'images/bird_wing_down.png' },
-                { name: 'pipeEnd', src: 'images/pipe_end.png' },
-                { name: 'pipeBody', src: 'images/pipe_body.png' }
-            ];
+        // ==================== 图像加载 ====================
+        function loadImages() {
+            return new Promise((resolve, reject) => {
+                const imageList = [
+                    { name: 'background', src: 'images/background.png' },
+                    { name: 'birdWingUp', src: 'images/bird_wing_up.png' },
+                    { name: 'birdWingDown', src: 'images/bird_wing_down.png' },
+                    { name: 'pipeEnd', src: 'images/pipe_end.png' },
+                    { name: 'pipeBody', src: 'images/pipe_body.png' }
+                ];
 
-            return new Promise((resolve) => {
                 let loadedCount = 0;
-                let failedCount = 0;
                 const totalImages = imageList.length;
 
                 imageList.forEach(imgInfo => {
                     const img = new Image();
-                    img.crossOrigin = 'anonymous';
-                    
                     img.onload = () => {
                         images[imgInfo.name] = img;
                         loadedCount++;
-                        console.log(`加载成功: ${imgInfo.name}`);
-                        if (loadedCount + failedCount === totalImages) {
-                            if (loadedCount === totalImages) {
-                                console.log('所有图像加载成功');
-                                resolve();
-                            } else {
-                                console.log(`部分图像加载失败，使用备用图像`);
-                                useFallbackImagesSetup();
-                                resolve();
-                            }
-                        }
-                    };
-                    
-                    img.onerror = () => {
-                        console.log(`加载失败: ${imgInfo.src}`);
-                        failedCount++;
-                        if (loadedCount + failedCount === totalImages) {
-                            console.log('使用备用图像');
-                            useFallbackImagesSetup();
+                        if (loadedCount === totalImages) {
+                            console.log('所有图像加载成功');
                             resolve();
                         }
                     };
-                    
+                    img.onerror = () => {
+                        reject(new Error(`无法加载图像: ${imgInfo.src}`));
+                    };
                     img.src = imgInfo.src;
                 });
-
-                // 超时处理 - 5秒后使用备用图像
-                setTimeout(() => {
-                    if (loadedCount + failedCount < totalImages) {
-                        console.log('图像加载超时，使用备用图像');
-                        useFallbackImagesSetup();
-                        resolve();
-                    }
-                }, 5000);
             });
         }
 
-        // 创建管道（使用图像拼接）
-        function createPipeImage(topPieces, bottomPieces) {
-            const pipeCanvas = document.createElement('canvas');
-            pipeCanvas.width = PipePair.WIDTH;
-            pipeCanvas.height = WIN_HEIGHT;
-            const ctx = pipeCanvas.getContext('2d');
+        // ==================== 管道类 ====================
+        class PipePairClass {
+            constructor() {
+                this.x = WIN_WIDTH - 1;
+                this.scoreCounted = false;
 
-            // 底部管道
-            for (let i = 1; i <= bottomPieces; i++) {
-                const y = WIN_HEIGHT - i * PipePair.PIECE_HEIGHT;
-                ctx.drawImage(images.pipeBody, 0, y);
-            }
+                const totalPipeBodyPieces = Math.floor(
+                    (WIN_HEIGHT -
+                     3 * Bird.HEIGHT -
+                     3 * PipePair.PIECE_HEIGHT) /
+                    PipePair.PIECE_HEIGHT
+                );
 
-            const bottomPipeEndY = WIN_HEIGHT - bottomPieces * PipePair.PIECE_HEIGHT;
-            ctx.drawImage(images.pipeEnd, 0, bottomPipeEndY - PipePair.PIECE_HEIGHT);
+                this.bottomPieces = randomInt(1, totalPipeBodyPieces);
+                this.topPieces = totalPipeBodyPieces - this.bottomPieces;
 
-            // 顶部管道
-            for (let i = 0; i < topPieces; i++) {
-                ctx.drawImage(images.pipeBody, 0, i * PipePair.PIECE_HEIGHT);
-            }
+                this.canvas = document.createElement('canvas');
+                this.canvas.width = PipePair.WIDTH;
+                this.canvas.height = WIN_HEIGHT;
+                const pipeCtx = this.canvas.getContext('2d');
 
-            const topPipeEndY = topPieces * PipePair.PIECE_HEIGHT;
-            ctx.drawImage(images.pipeEnd, 0, topPipeEndY);
-
-            return pipeCanvas;
-        }
-
-        // 生成碰撞遮罩数据
-        function generateMask(imageData) {
-            const mask = [];
-            const data = imageData.data;
-            const width = imageData.width;
-            const height = imageData.height;
-
-            for (let y = 0; y < height; y++) {
-                mask[y] = [];
-                for (let x = 0; x < width; x++) {
-                    const idx = (y * width + x) * 4;
-                    const alpha = data[idx + 3];
-                    mask[y][x] = alpha > 127 ? 1 : 0;
+                for (let i = 1; i <= this.bottomPieces; i++) {
+                    const y = WIN_HEIGHT - i * PipePair.PIECE_HEIGHT;
+                    pipeCtx.drawImage(images.pipeBody, 0, y);
                 }
+                const bottomPipeEndY = WIN_HEIGHT - this.bottomPieces * PipePair.PIECE_HEIGHT;
+                pipeCtx.drawImage(images.pipeEnd, 0, bottomPipeEndY - PipePair.PIECE_HEIGHT);
+
+                for (let i = 0; i < this.topPieces; i++) {
+                    pipeCtx.drawImage(images.pipeBody, 0, i * PipePair.PIECE_HEIGHT);
+                }
+                const topPipeEndY = this.topPieces * PipePair.PIECE_HEIGHT;
+                pipeCtx.drawImage(images.pipeEnd, 0, topPipeEndY);
+
+                this.topPieces += 1;
+                this.bottomPieces += 1;
+
+                const imageData = pipeCtx.getImageData(0, 0, PipePair.WIDTH, WIN_HEIGHT);
+                this.mask = this.generateMask(imageData);
             }
-            return mask;
+
+            generateMask(imageData) {
+                const mask = [];
+                const data = imageData.data;
+                const width = imageData.width;
+                const height = imageData.height;
+
+                for (let y = 0; y < height; y++) {
+                    mask[y] = [];
+                    for (let x = 0; x < width; x++) {
+                        const idx = (y * width + x) * 4;
+                        const alpha = data[idx + 3];
+                        mask[y][x] = alpha > 127 ? 1 : 0;
+                    }
+                }
+                return mask;
+            }
+
+            get visible() {
+                return -PipePair.WIDTH < this.x && this.x < WIN_WIDTH;
+            }
+
+            update(deltaFrames) {
+                if (deltaFrames === undefined) deltaFrames = 1;
+                this.x -= ANIMATION_SPEED * framesToMsec(deltaFrames);
+            }
+
+            collidesWith(birdObj) {
+                const birdLeft = birdObj.x;
+                const birdRight = birdObj.x + Bird.WIDTH;
+                const birdTop = birdObj.y;
+                const birdBottom = birdObj.y + Bird.HEIGHT;
+                const pipeLeft = this.x;
+                const pipeRight = this.x + PipePair.WIDTH;
+
+                if (birdRight <= pipeLeft || birdLeft >= pipeRight) {
+                    return false;
+                }
+
+                const birdImg = getCurrentBirdImage();
+                const birdCanvas = document.createElement('canvas');
+                birdCanvas.width = Bird.WIDTH;
+                birdCanvas.height = Bird.HEIGHT;
+                const birdCtx = birdCanvas.getContext('2d');
+                birdCtx.drawImage(birdImg, 0, 0);
+                const birdImageData = birdCtx.getImageData(0, 0, Bird.WIDTH, Bird.HEIGHT);
+                const birdMask = this.generateMask(birdImageData);
+
+                const overlapX = Math.max(birdLeft, pipeLeft);
+                const overlapX2 = Math.min(birdRight, pipeRight);
+                const overlapY = Math.max(birdTop, 0);
+                const overlapY2 = Math.min(birdBottom, WIN_HEIGHT);
+
+                for (let y = overlapY; y < overlapY2; y++) {
+                    for (let x = overlapX; x < overlapX2; x++) {
+                        const birdPixelX = Math.floor(x - birdLeft);
+                        const birdPixelY = Math.floor(y - birdTop);
+                        const pipePixelX = Math.floor(x - pipeLeft);
+                        const pipePixelY = Math.floor(y);
+
+                        if (birdPixelX >= 0 && birdPixelX < Bird.WIDTH &&
+                            birdPixelY >= 0 && birdPixelY < Bird.HEIGHT &&
+                            pipePixelX >= 0 && pipePixelX < PipePair.WIDTH &&
+                            pipePixelY >= 0 && pipePixelY < WIN_HEIGHT) {
+                            
+                            const birdHit = birdMask[birdPixelY] && birdMask[birdPixelY][birdPixelX];
+                            const pipeHit = this.mask[pipePixelY] && this.mask[pipePixelY][pipePixelX];
+
+                            if (birdHit && pipeHit) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+
+                return false;
+            }
         }
 
-        // 从canvas生成图像数据和遮罩
-        function createCanvasAndMask(canvas) {
-            const ctx = canvas.getContext('2d');
-            const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-            return {
-                canvas: canvas,
-                imageData: imageData,
-                mask: generateMask(imageData)
-            };
-        }
-
-        // 初始化游戏
-        function initGame() {
-            canvas = document.getElementById('game-canvas');
-            ctx = canvas.getContext('2d');
-
-            bird.y = Math.floor(WIN_HEIGHT / 2 - Bird.HEIGHT / 2);
-            bird.msecToClimb = 2;
-            pipes = [];
-            frameClock = 0;
-            score = 0;
-            gameState = 'idle';
-
-            loadHighScore();
-        }
-
-        // 添加新管道
-        function addPipe() {
-            const totalPipeBodyPieces = Math.floor(
-                (WIN_HEIGHT - 3 * Bird.HEIGHT - 3 * PipePair.PIECE_HEIGHT) / PipePair.PIECE_HEIGHT
-            );
-
-            const bottomPieces = Math.floor(Math.random() * totalPipeBodyPieces) + 1;
-            const topPieces = totalPipeBodyPieces - bottomPieces;
-
-            const pipeCanvas = createPipeImage(topPieces + 1, bottomPieces + 1);
-            const pipeData = createCanvasAndMask(pipeCanvas);
-
-            pipes.push({
-                x: WIN_WIDTH - 1,
-                topPieces: topPieces + 1,
-                bottomPieces: bottomPieces + 1,
-                scoreCounted: false,
-                canvas: pipeData.canvas,
-                mask: pipeData.mask,
-                imageData: pipeData.imageData
-            });
-        }
-
-        // 获取当前小鸟图像
-        function getBirdImage() {
+        // ==================== 小鸟相关函数 ====================
+        function getCurrentBirdImage() {
             const now = performance.now();
             return now % 500 >= 250 ? images.birdWingUp : images.birdWingDown;
         }
 
-        // 更新小鸟位置
-        function updateBird(deltaFrames = 1) {
+        function updateBird(deltaFrames) {
+            if (deltaFrames === undefined) deltaFrames = 1;
             if (bird.msecToClimb > 0) {
                 const fracClimbDone = 1 - bird.msecToClimb / Bird.CLIMB_DURATION;
                 bird.y -= (Bird.CLIMB_SPEED * framesToMsec(deltaFrames) *
@@ -581,142 +399,133 @@
             }
         }
 
-        // 更新管道位置
-        function updatePipes(deltaFrames = 1) {
-            pipes.forEach(pipe => {
-                pipe.x -= ANIMATION_SPEED * framesToMsec(deltaFrames);
-            });
+        // ==================== 游戏控制函数 ====================
+        function initGame() {
+            canvas = document.getElementById('game-canvas');
+            ctx = canvas.getContext('2d');
 
-            // 移除屏幕外的管道
-            pipes = pipes.filter(pipe => pipe.x > -PipePair.WIDTH);
+            bird.x = 50;
+            bird.y = Math.floor(WIN_HEIGHT / 2 - Bird.HEIGHT / 2);
+            bird.msecToClimb = 2;
+
+            pipes = [];
+            frameClock = 0;
+            score = 0;
+            done = false;
+            paused = false;
+
+            loadHighScore();
         }
 
-        // 碰撞检测
-        function checkCollision() {
-            // 边界检测
-            if (bird.y <= 0 || bird.y >= WIN_HEIGHT - Bird.HEIGHT) {
-                return true;
-            }
-
-            // 简化的管道碰撞检测（矩形检测）
-            for (const pipe of pipes) {
-                // 小鸟位置
-                const birdLeft = bird.x;
-                const birdRight = bird.x + Bird.WIDTH;
-                const birdTop = bird.y;
-                const birdBottom = bird.y + Bird.HEIGHT;
-
-                // 管道位置
-                const pipeLeft = pipe.x;
-                const pipeRight = pipe.x + PipePair.WIDTH;
-
-                // 检查是否在管道的X范围内
-                if (birdRight > pipeLeft && birdLeft < pipeRight) {
-                    // 顶部管道高度
-                    const topPipeHeight = pipe.topPieces * PipePair.PIECE_HEIGHT;
-                    // 底部管道Y坐标
-                    const bottomPipeY = WIN_HEIGHT - pipe.bottomPieces * PipePair.PIECE_HEIGHT;
-
-                    // 检查是否撞到顶部管道或底部管道
-                    if (birdTop < topPipeHeight || birdBottom > bottomPipeY) {
-                        return true;
-                    }
-                }
-            }
-
-            return false;
+        function addPipe() {
+            const pipe = new PipePairClass();
+            pipes.push(pipe);
         }
 
-        // 更新分数
-        function updateScore() {
-            for (const pipe of pipes) {
-                if (pipe.x + PipePair.WIDTH < bird.x && !pipe.scoreCounted) {
-                    score += 1;
-                    pipe.scoreCounted = true;
-                }
-            }
-        }
-
-        // 绘制背景
+        // ==================== 绘制函数 ====================
         function drawBackground() {
             ctx.drawImage(images.background, 0, 0);
             ctx.drawImage(images.background, WIN_WIDTH / 2, 0);
         }
 
-        // 绘制管道
         function drawPipes() {
-            for (const pipe of pipes) {
+            for (let i = 0; i < pipes.length; i++) {
+                const pipe = pipes[i];
                 ctx.drawImage(pipe.canvas, pipe.x, 0);
             }
         }
 
-        // 绘制小鸟
         function drawBird() {
-            const birdImg = getBirdImage();
+            const birdImg = getCurrentBirdImage();
             ctx.drawImage(birdImg, bird.x, bird.y);
         }
 
-        // 绘制分数
         function drawScore() {
             ctx.font = 'bold 32px Arial';
             ctx.fillStyle = '#ffffff';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'top';
-            ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
-            ctx.shadowBlur = 2;
-            ctx.shadowOffsetX = 2;
-            ctx.shadowOffsetY = 2;
             
             const scoreText = score.toString();
             const scoreX = WIN_WIDTH / 2;
             const scoreY = PipePair.PIECE_HEIGHT;
 
             ctx.fillText(scoreText, scoreX, scoreY);
-            
-            ctx.shadowColor = 'transparent';
-            ctx.shadowBlur = 0;
-            ctx.shadowOffsetX = 0;
-            ctx.shadowOffsetY = 0;
         }
 
-        // 游戏主循环
+        // ==================== 游戏主循环 ====================
+        let lastFrameTime = 0;
+        let accumulatedTime = 0;
+        const frameTime = 1000 / FPS;
+
         function gameLoop(currentTime) {
-            if (gameState === 'over') {
+            if (done) {
                 return;
             }
 
-            const deltaTime = currentTime - lastTime;
-            lastTime = currentTime;
-
-            const deltaFrames = (deltaTime / 1000) * FPS;
-
-            if (gameState === 'playing' && !isNaN(deltaFrames) && deltaFrames < 10) {
-                // 添加新管道
-                if (frameClock % msecToFrames(PipePair.ADD_INTERVAL) < deltaFrames) {
-                    addPipe();
-                }
-
-                // 更新
-                updateBird(deltaFrames);
-                updatePipes(deltaFrames);
-                updateScore();
-
-                // 碰撞检测
-                if (checkCollision()) {
-                    gameOver();
-                    return;
-                }
-
-                frameClock += deltaFrames;
+            if (lastFrameTime === 0) {
+                lastFrameTime = currentTime;
             }
 
-            // 绘制
+            const deltaTime = currentTime - lastFrameTime;
+            lastFrameTime = currentTime;
+            accumulatedTime += deltaTime;
+
+            while (accumulatedTime >= frameTime) {
+                accumulatedTime -= frameTime;
+
+                if (!done) {
+                    if (!(paused || frameClock % msecToFrames(PipePair.ADD_INTERVAL))) {
+                        addPipe();
+                    }
+
+                    if (paused) {
+                        frameClock += 1;
+                        continue;
+                    }
+
+                    let pipeCollision = false;
+                    for (let i = 0; i < pipes.length; i++) {
+                        if (pipes[i].collidesWith(bird)) {
+                            pipeCollision = true;
+                            break;
+                        }
+                    }
+
+                    if (pipeCollision || bird.y <= 0 || bird.y >= WIN_HEIGHT - Bird.HEIGHT) {
+                        done = true;
+                        gameOver();
+                        return;
+                    }
+
+                    while (pipes.length > 0 && !pipes[0].visible) {
+                        pipes.shift();
+                    }
+
+                    for (let i = 0; i < pipes.length; i++) {
+                        pipes[i].update(1);
+                    }
+
+                    updateBird(1);
+
+                    for (let i = 0; i < pipes.length; i++) {
+                        const pipe = pipes[i];
+                        if (pipe.x + PipePair.WIDTH < bird.x && !pipe.scoreCounted) {
+                            score += 1;
+                            pipe.scoreCounted = true;
+                        }
+                    }
+
+                    frameClock += 1;
+                }
+            }
+
             drawBackground();
             drawPipes();
             drawBird();
             drawScore();
 
-            if (gameState === 'paused') {
+            if (paused) {
                 pauseText.style.display = 'block';
             } else {
                 pauseText.style.display = 'none';
@@ -725,9 +534,8 @@
             requestAnimationFrame(gameLoop);
         }
 
-        // 游戏结束
+        // ==================== 游戏结束 ====================
         function gameOver() {
-            gameState = 'over';
             saveHighScore();
             
             finalScoreEl.textContent = score;
@@ -735,102 +543,66 @@
             gameOverDiv.style.display = 'flex';
         }
 
-        // 重新开始
+        // ==================== 重新开始 ====================
         function restartGame() {
             gameOverDiv.style.display = 'none';
             initGame();
-            gameState = 'idle';
-            lastTime = performance.now();
+            lastFrameTime = 0;
+            accumulatedTime = 0;
             requestAnimationFrame(gameLoop);
         }
 
-        // 小鸟跳跃
-        function birdJump() {
-            console.log('birdJump called, gameState:', gameState);
-            if (gameState === 'idle') {
-                gameState = 'playing';
-                console.log('Game started!');
-            }
-            
-            if (gameState === 'playing') {
-                bird.msecToClimb = Bird.CLIMB_DURATION;
-            }
-        }
-
-        // 切换暂停
-        function togglePause() {
-            if (gameState === 'playing') {
-                gameState = 'paused';
-            } else if (gameState === 'paused') {
-                gameState = 'playing';
-            }
-        }
-
-        // 事件监听
+        // ==================== 事件处理 ====================
         function setupEventListeners() {
-            console.log('Setting up event listeners...');
-            
-            // 点击跳跃
-            canvas.addEventListener('click', (e) => {
-                console.log('Canvas clicked');
-                birdJump();
-            });
-
-            // 键盘事件
-            document.addEventListener('keydown', (e) => {
-                console.log('Key pressed:', e.key);
-                switch(e.key) {
-                    case ' ':
-                    case 'ArrowUp':
-                    case 'Enter':
-                        e.preventDefault();
-                        if (gameState !== 'over') {
-                            birdJump();
-                        }
-                        break;
-                    case 'p':
-                    case 'P':
-                        e.preventDefault();
-                        togglePause();
-                        break;
-                    case 'Escape':
-                        e.preventDefault();
-                        break;
+            canvas.addEventListener('mousedown', (e) => {
+                if (!done) {
+                    bird.msecToClimb = Bird.CLIMB_DURATION;
                 }
             });
 
-            // 重新开始按钮
-            restartBtn.addEventListener('click', restartGame);
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') {
+                    if (!done) {
+                        paused = !paused;
+                    }
+                    return;
+                }
 
-            console.log('Event listeners setup complete');
+                if (e.key === 'p' || e.key === 'P') {
+                    if (!done) {
+                        paused = !paused;
+                    }
+                    return;
+                }
+
+                if (e.key === ' ' || e.key === 'ArrowUp' || e.key === 'Enter') {
+                    e.preventDefault();
+                    if (!done) {
+                        bird.msecToClimb = Bird.CLIMB_DURATION;
+                    }
+                    return;
+                }
+            });
+
+            restartBtn.addEventListener('click', restartGame);
         }
 
-        // 启动游戏
+        // ==================== 启动游戏 ====================
         async function startGame() {
-            console.log('Starting game...');
-            
-            // 先设置事件监听器（即使图像还没加载完）
             initGame();
             setupEventListeners();
-            
+
             try {
                 await loadImages();
             } catch (error) {
-                console.error('图像加载出错，使用备用图像:', error);
-                useFallbackImagesSetup();
+                console.error('图像加载失败:', error);
+                alert('无法加载游戏资源！\n\n请通过HTTP服务器访问此页面。\n例如：在游戏目录下运行 python -m http.server 8080\n然后访问 http://localhost:8080/game.html');
+                return;
             }
 
-            // 隐藏加载界面
-            loadingDiv.style.display = 'none';
-            
-            console.log('Game ready!');
-            console.log('点击屏幕或按空格键开始游戏');
-            
-            lastTime = performance.now();
             requestAnimationFrame(gameLoop);
         }
 
-        // 启动
         startGame();
     </script>
 </body>
